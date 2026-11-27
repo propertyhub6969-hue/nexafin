@@ -2539,9 +2539,10 @@ async function viewPph21(){
       <div class="field"><label>Masa (Bulan)</label><select id="pphMonth">${monOpts}</select></div>
       <div class="spacer"></div>
       <button class="btn abu" id="pphKelola">👥 Kelola Karyawan</button>
+      <button class="btn abu" id="pphBpjs">⚙️ Tarif BPJS</button>
     </div>
     <div class="card"><div class="hd"><h3>PPh 21 — <span id="pphCtx">…</span></h3>
-      <div class="flex"><button class="btn abu kecil" id="pphSalin" title="Isi gaji & TER dari bulan sebelumnya">📋 Salin bulan lalu</button><button class="btn abu kecil" id="pphSimpan">💾 Simpan</button><button class="btn abu kecil" id="pphExcel">⬇️ Excel</button><button class="btn hijau kecil" id="pphExport">⬇️ XML Coretax</button></div></div>
+      <div class="flex"><button class="btn abu kecil" id="pphFillBpjs" title="Isi bruto = gaji pokok + premi BPJS perusahaan (JKK+JKM+Kesehatan)">💉 Isi dari gaji+BPJS</button><button class="btn abu kecil" id="pphSalin" title="Isi gaji & TER dari bulan sebelumnya">📋 Salin bulan lalu</button><button class="btn abu kecil" id="pphSimpan">💾 Simpan</button><button class="btn abu kecil" id="pphExcel">⬇️ Excel</button><button class="btn hijau kecil" id="pphExport">⬇️ XML Coretax</button></div></div>
       <div class="bd nopad"><div id="pphMsg" class="mt" style="padding:0 16px"></div>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>Nama</th><th>NIK/NPWP</th><th>PTKP</th><th>Kode Objek</th><th class="num">Bruto (Rp)</th><th class="num">TER %</th><th class="num">PPh 21 (Rp)</th></tr></thead>
@@ -2554,6 +2555,8 @@ async function viewPph21(){
   g('pphYear').onchange=e=>{State.pphYear=e.target.value;loadRows();};
   g('pphMonth').onchange=e=>{State.pphMonth=e.target.value;loadRows();};
   g('pphKelola').onclick=()=>modalKaryawan(State.pphClient,loadRows,(clients.find(c=>c.id===State.pphClient)||{}).nama||'');
+  g('pphBpjs').onclick=()=>modalBpjsConfig();
+  g('pphFillBpjs').onclick=fillFromBpjs;
   g('pphSalin').onclick=salinMasaLalu;
   g('pphSimpan').onclick=()=>savePph21(true);
   g('pphExport').onclick=exportPph21;
@@ -2590,6 +2593,18 @@ async function viewPph21(){
   }
   function collect(){
     return (State.pphEmps||[]).map((e,i)=>{ const brEl=content().querySelector('.pph-bruto[data-i="'+i+'"]'); const rtEl=content().querySelector('.pph-rate[data-i="'+i+'"]'); const gross=numVal(brEl); const over=rtEl&&rtEl.dataset.over; return {empId:e.id,gross,rate:over?(Number(rtEl.value)||0):''}; });
+  }
+  async function fillFromBpjs(){
+    let r; try{ r=await api('GET','/api/payroll/calc?'+new URLSearchParams({clientId:State.pphClient})); }
+    catch(err){ g('pphMsg').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>'; return; }
+    const byId={}; (r.rows||[]).forEach(x=>byId[x.id]=x);
+    if(!(r.rows||[]).some(x=>x.gajiPokok>0)){ g('pphMsg').innerHTML='<div class="pesan err">Belum ada gaji pokok di data karyawan. Isi lewat <b>👥 Kelola Karyawan</b> dulu.</div>'; return; }
+    const adaIsi=(State.pphEmps||[]).some((e,i)=>numVal(content().querySelector('.pph-bruto[data-i="'+i+'"]'))>0);
+    if(adaIsi && !confirm('Isian bruto di masa ini akan DITIMPA dengan bruto dari gaji + BPJS. Lanjutkan?')) return;
+    let terisi=0;
+    (State.pphEmps||[]).forEach(e=>{ const x=byId[e.id]; if(x&&x.brutoSaran>0){ e.gross=x.brutoSaran; e.rate=''; terisi++; } });
+    renderRows();
+    g('pphMsg').innerHTML='<div class="pesan ok">✓ Terisi dari gaji + BPJS: '+terisi+' karyawan (bruto = gaji pokok + JKK + JKM + Kesehatan perusahaan). Periksa lalu klik <b>💾 Simpan</b>.</div>';
   }
   async function salinMasaLalu(){
     const curY=+State.pphYear; let pm=+State.pphMonth-1, py=curY; if(pm<1){ pm=12; py=curY-1; }
@@ -2641,10 +2656,18 @@ function modalKaryawan(clientId,onClose,clientName){
         <div class="flex"><div class="field" style="flex:2"><label>Jabatan</label><input id="kyPos" placeholder="KARYAWAN"></div>
           <div class="field" style="flex:1"><label>PTKP</label><select id="kyPtkp"></select></div>
           <div class="field" style="flex:2"><label>Kode Objek</label><select id="kyObj"></select></div></div>
+        <div class="flex"><div class="field" style="flex:2"><label>Gaji pokok (upah dasar BPJS)</label><input type="text" inputmode="numeric" class="rp" id="kyGaji" placeholder="0"></div>
+          <div class="field" style="flex:1"><label>Kelas risiko JKK</label><select id="kyJkk"><option value="I">I — sangat rendah</option><option value="II">II — rendah</option><option value="III">III — sedang</option><option value="IV">IV — tinggi</option><option value="V">V — sangat tinggi</option></select></div></div>
+        <div class="field"><label>Ikut program BPJS</label><div class="flex" style="gap:14px;flex-wrap:wrap;font-size:13px">
+          <label><input type="checkbox" id="kyJKK" checked> JKK</label>
+          <label><input type="checkbox" id="kyJKM" checked> JKM</label>
+          <label><input type="checkbox" id="kyJHT" checked> JHT</label>
+          <label><input type="checkbox" id="kyJP" checked> JP</label>
+          <label><input type="checkbox" id="kyKes" checked> Kesehatan</label></div></div>
         <input type="hidden" id="kyEdit">
         <button class="btn hijau kecil" id="kySave">+ Tambah / Simpan</button> <button class="btn abu kecil" id="kyReset" style="display:none">Batal edit</button>
       </div></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>NIK</th><th>PTKP</th><th>Kode Objek</th><th></th></tr></thead><tbody id="kyBody"></tbody></table></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>NIK</th><th>PTKP</th><th>Kode Objek</th><th class="num">Gaji Pokok</th><th></th></tr></thead><tbody id="kyBody"></tbody></table></div>
     </div></div>`;
   document.body.appendChild(wrap);
   const g=id=>document.getElementById(id); const close=()=>{wrap.remove(); if(onClose)onClose();};
@@ -2657,18 +2680,69 @@ function modalKaryawan(clientId,onClose,clientName){
   })();
   async function reload(){
     const r=await api('GET','/api/pph21/employees?'+new URLSearchParams({clientId})); emps=r.employees||[];
-    g('kyBody').innerHTML=emps.map((e,i)=>`<tr><td><b>${esc(e.nama)}</b></td><td class="kode">${esc(e.nik)}</td><td>${esc(e.ptkp)}</td><td class="kode">${esc(e.objectCode)}</td>
-      <td class="right"><button class="btn abu kecil" data-ed="${i}">Ubah</button> <button class="btn abu kecil" data-del="${e.id}">Hapus</button></td></tr>`).join('')||'<tr><td colspan="5" class="muted" style="text-align:center;padding:14px">Belum ada karyawan.</td></tr>';
+    g('kyBody').innerHTML=emps.map((e,i)=>`<tr><td><b>${esc(e.nama)}</b></td><td class="kode">${esc(e.nik)}</td><td>${esc(e.ptkp)}</td><td class="kode">${esc(e.objectCode)}</td><td class="num">${fmtNum(e.gajiPokok||0)}</td>
+      <td class="right"><button class="btn abu kecil" data-ed="${i}">Ubah</button> <button class="btn abu kecil" data-del="${e.id}">Hapus</button></td></tr>`).join('')||'<tr><td colspan="6" class="muted" style="text-align:center;padding:14px">Belum ada karyawan.</td></tr>';
     g('kyBody').querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{ if(!confirm('Hapus karyawan ini?'))return; try{await api('DELETE','/api/pph21/employees/'+b.dataset.del); reload();}catch(err){g('kyMsg').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>';} });
-    g('kyBody').querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ const e=emps[+b.dataset.ed]; g('kyEdit').value=e.id; g('kyNama').value=e.nama; g('kyNik').value=e.nik; g('kyPos').value=e.position||''; g('kyPtkp').value=e.ptkp; g('kyObj').value=e.objectCode; g('kyReset').style.display=''; });
+    g('kyBody').querySelectorAll('[data-ed]').forEach(b=>b.onclick=()=>{ const e=emps[+b.dataset.ed]; g('kyEdit').value=e.id; g('kyNama').value=e.nama; g('kyNik').value=e.nik; g('kyPos').value=e.position||''; g('kyPtkp').value=e.ptkp; g('kyObj').value=e.objectCode;
+      g('kyGaji').value=fmtTribu(e.gajiPokok||0); g('kyJkk').value=e.jkkClass||'I';
+      g('kyJKK').checked=e.ikutJKK!==false; g('kyJKM').checked=e.ikutJKM!==false; g('kyJHT').checked=e.ikutJHT!==false; g('kyJP').checked=e.ikutJP!==false; g('kyKes').checked=e.ikutKes!==false;
+      g('kyReset').style.display=''; });
   }
-  g('kyReset').onclick=()=>{ ['kyEdit','kyNama','kyNik','kyPos'].forEach(id=>g(id).value=''); g('kyReset').style.display='none'; };
+  const kyResetForm=()=>{ ['kyEdit','kyNama','kyNik','kyPos','kyGaji'].forEach(id=>g(id).value=''); g('kyJkk').value='I'; ['kyJKK','kyJKM','kyJHT','kyJP','kyKes'].forEach(id=>g(id).checked=true); };
+  g('kyReset').onclick=()=>{ kyResetForm(); g('kyReset').style.display='none'; };
   g('kySave').onclick=async()=>{
-    const body={clientId,nama:g('kyNama').value.trim(),nik:g('kyNik').value.trim(),position:g('kyPos').value.trim(),ptkp:g('kyPtkp').value,objectCode:g('kyObj').value};
+    const body={clientId,nama:g('kyNama').value.trim(),nik:g('kyNik').value.trim(),position:g('kyPos').value.trim(),ptkp:g('kyPtkp').value,objectCode:g('kyObj').value,
+      gajiPokok:numVal(g('kyGaji')),jkkClass:g('kyJkk').value,
+      ikutJKK:g('kyJKK').checked,ikutJKM:g('kyJKM').checked,ikutJHT:g('kyJHT').checked,ikutJP:g('kyJP').checked,ikutKes:g('kyKes').checked};
     if(!body.nama||!body.nik){ g('kyMsg').innerHTML='<div class="pesan err">Nama & NIK wajib diisi.</div>'; return; }
     try{ const id=g('kyEdit').value; if(id) await api('PUT','/api/pph21/employees/'+id,body); else await api('POST','/api/pph21/employees',body);
-      ['kyEdit','kyNama','kyNik','kyPos'].forEach(x=>g(x).value=''); g('kyReset').style.display='none'; g('kyMsg').innerHTML=''; reload();
+      kyResetForm(); g('kyReset').style.display='none'; g('kyMsg').innerHTML=''; reload();
     }catch(err){ g('kyMsg').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>'; }
+  };
+}
+
+async function modalBpjsConfig(){
+  const isAdmin=State.user.role==='admin'||State.user.role==='user';
+  let data; try{ data=await api('GET','/api/payroll/config'); }catch(err){ alert(err.message); return; }
+  const c=data.config;
+  const wrap=document.createElement('div'); wrap.className='modal-bg'; document.body.appendChild(wrap);
+  const close=()=>wrap.remove();
+  const num=(id,val,step)=>`<input type="number" step="${step||'0.01'}" id="${id}" value="${val}" style="width:80px;text-align:right">`;
+  const rp=(id,val)=>`<input type="text" inputmode="numeric" class="rp" id="${id}" value="${fmtTribu(val||0)}" style="width:130px;text-align:right">`;
+  wrap.innerHTML=`<div class="modal" style="max-width:600px"><div class="hd"><h3>⚙️ Tarif & Batas BPJS</h3><button class="x">&times;</button></div>
+    <div class="bd"><div id="bpjsMsg"></div>
+      <p class="muted" style="font-size:12px">Dipakai untuk menghitung iuran &amp; bruto PPh 21. ${isAdmin?'Sesuaikan bila ada aturan baru (mis. batas upah JP berubah tiap tahun).':'Hanya Admin yang bisa mengubah.'}</p>
+      <h4 style="margin:10px 0 4px">JKK — per kelas risiko (%)</h4>
+      <div class="flex" style="gap:12px;flex-wrap:wrap;align-items:center;font-size:13px">
+        <label>I ${num('bI',c.jkkClasses.I)}</label><label>II ${num('bII',c.jkkClasses.II)}</label><label>III ${num('bIII',c.jkkClasses.III)}</label><label>IV ${num('bIV',c.jkkClasses.IV)}</label><label>V ${num('bV',c.jkkClasses.V)}</label></div>
+      <h4 style="margin:14px 0 4px">Tarif lain (%)</h4>
+      <table class="tbl"><tbody>
+        <tr><td>JKM (perusahaan)</td><td class="right">${num('bJkm',c.jkm)}</td></tr>
+        <tr><td>JHT — perusahaan / karyawan</td><td class="right">${num('bJhtP',c.jhtPerush)} / ${num('bJhtK',c.jhtKary)}</td></tr>
+        <tr><td>JP — perusahaan / karyawan</td><td class="right">${num('bJpP',c.jpPerush)} / ${num('bJpK',c.jpKary)}</td></tr>
+        <tr><td>Kesehatan — perusahaan / karyawan</td><td class="right">${num('bKesP',c.kesPerush)} / ${num('bKesK',c.kesKary)}</td></tr>
+      </tbody></table>
+      <h4 style="margin:14px 0 4px">Batas upah &amp; biaya jabatan (Rp)</h4>
+      <table class="tbl"><tbody>
+        <tr><td>Batas upah JP</td><td class="right">${rp('bJpBatas',c.jpBatasUpah)}</td></tr>
+        <tr><td>Batas upah Kesehatan</td><td class="right">${rp('bKesBatas',c.kesBatasUpah)}</td></tr>
+        <tr><td>Biaya jabatan — % / maks per bulan</td><td class="right">${num('bBjP',c.biayaJabatanPersen)} / ${rp('bBjMax',c.biayaJabatanMaksBulan)}</td></tr>
+      </tbody></table>
+      ${isAdmin?`<div class="flex mt"><div class="spacer"></div><button class="btn abu" id="bpjsReset">Kembalikan default</button><button class="btn hijau" id="bpjsSave">💾 Simpan</button></div>`:''}
+    </div></div>`;
+  wrap.querySelector('.x').onclick=close; wrap.onclick=e=>{ if(e.target===wrap) close(); };
+  const g=id=>wrap.querySelector('#'+id);
+  if(!isAdmin){ wrap.querySelectorAll('input').forEach(i=>i.disabled=true); return; }
+  g('bpjsReset').onclick=()=>{ const d=data.defaults;
+    g('bI').value=d.jkkClasses.I; g('bII').value=d.jkkClasses.II; g('bIII').value=d.jkkClasses.III; g('bIV').value=d.jkkClasses.IV; g('bV').value=d.jkkClasses.V;
+    g('bJkm').value=d.jkm; g('bJhtP').value=d.jhtPerush; g('bJhtK').value=d.jhtKary; g('bJpP').value=d.jpPerush; g('bJpK').value=d.jpKary; g('bKesP').value=d.kesPerush; g('bKesK').value=d.kesKary;
+    g('bJpBatas').value=fmtTribu(d.jpBatasUpah); g('bKesBatas').value=fmtTribu(d.kesBatasUpah); g('bBjP').value=d.biayaJabatanPersen; g('bBjMax').value=fmtTribu(d.biayaJabatanMaksBulan); };
+  g('bpjsSave').onclick=async()=>{
+    const config={ jkkClasses:{I:+g('bI').value,II:+g('bII').value,III:+g('bIII').value,IV:+g('bIV').value,V:+g('bV').value},
+      jkm:+g('bJkm').value, jhtPerush:+g('bJhtP').value, jhtKary:+g('bJhtK').value, jpPerush:+g('bJpP').value, jpKary:+g('bJpK').value, jpBatasUpah:numVal(g('bJpBatas')),
+      kesPerush:+g('bKesP').value, kesKary:+g('bKesK').value, kesBatasUpah:numVal(g('bKesBatas')), biayaJabatanPersen:+g('bBjP').value, biayaJabatanMaksBulan:numVal(g('bBjMax')) };
+    try{ await api('POST','/api/payroll/config',{config}); g('bpjsMsg').innerHTML='<div class="pesan ok">✓ Tersimpan.</div>'; }
+    catch(err){ g('bpjsMsg').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>'; }
   };
 }
 
