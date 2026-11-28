@@ -2542,7 +2542,7 @@ async function viewPph21(){
       <button class="btn abu" id="pphBpjs">⚙️ Tarif BPJS</button>
     </div>
     <div class="card"><div class="hd"><h3>PPh 21 — <span id="pphCtx">…</span></h3>
-      <div class="flex"><button class="btn abu kecil" id="pphFillBpjs" title="Isi bruto = gaji pokok + premi BPJS perusahaan (JKK+JKM+Kesehatan)">💉 Isi dari gaji+BPJS</button><button class="btn abu kecil" id="pphRincian" title="Tampilkan rincian penyusun bruto (gaji pokok + premi BPJS)">🔎 Rincian BPJS</button><button class="btn abu kecil" id="pphSalin" title="Isi gaji & TER dari bulan sebelumnya">📋 Salin bulan lalu</button><button class="btn abu kecil" id="pphSimpan">💾 Simpan</button><button class="btn abu kecil" id="pphExcel">⬇️ Excel</button><button class="btn hijau kecil" id="pphExport">⬇️ XML Coretax</button></div></div>
+      <div class="flex"><button class="btn abu kecil" id="pphFillBpjs" title="Isi bruto = gaji pokok + premi BPJS perusahaan (JKK+JKM+Kesehatan)">💉 Isi dari gaji+BPJS</button><button class="btn abu kecil" id="pphRincian" title="Tampilkan rincian penyusun bruto (gaji pokok + premi BPJS)">🔎 Rincian BPJS</button><button class="btn abu kecil" id="pphTrueup" title="Hitung ulang PPh setahun untuk masa Desember (true-up)" style="display:none">🧮 True-up Desember</button><button class="btn abu kecil" id="pphSalin" title="Isi gaji & TER dari bulan sebelumnya">📋 Salin bulan lalu</button><button class="btn abu kecil" id="pphSimpan">💾 Simpan</button><button class="btn abu kecil" id="pphExcel">⬇️ Excel</button><button class="btn hijau kecil" id="pphExport">⬇️ XML Coretax</button></div></div>
       <div class="bd nopad"><div id="pphMsg" class="mt" style="padding:0 16px"></div>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>Nama</th><th>NIK/NPWP</th><th>PTKP</th><th>Kode Objek</th><th class="num">Bruto (Rp)</th><th class="num">TER %</th><th class="num">PPh 21 (Rp)</th></tr></thead>
@@ -2558,6 +2558,7 @@ async function viewPph21(){
   g('pphBpjs').onclick=()=>modalBpjsConfig();
   g('pphFillBpjs').onclick=fillFromBpjs;
   g('pphRincian').onclick=toggleDetail;
+  g('pphTrueup').onclick=()=>modalTrueUp(State.pphClient,State.pphYear,applyTrueUp);
   g('pphSalin').onclick=salinMasaLalu;
   g('pphSimpan').onclick=()=>savePph21(true);
   g('pphExport').onclick=exportPph21;
@@ -2566,6 +2567,7 @@ async function viewPph21(){
     const r=await api('GET','/api/pph21/masa?'+new URLSearchParams({clientId:State.pphClient,year:State.pphYear,month:State.pphMonth}));
     const cn=(r.client&&r.client.nama)?r.client.nama:'';
     g('pphCtx').textContent=(cn?cn+' · ':'')+BLN_ID[+State.pphMonth]+' '+State.pphYear;
+    g('pphTrueup').style.display=(+State.pphMonth===12)?'':'none';
     State.pphBpjsCalc=null; State.pphBpjsCalcClient=null;
     State.pphEmps=r.employees||[];
     if(State.pphShowDetail){ try{ await ensureCalc(true); }catch(_){ } }
@@ -2648,6 +2650,12 @@ async function viewPph21(){
     renderRows();
     g('pphMsg').innerHTML='<div class="pesan ok">✓ Terisi dari gaji + BPJS: '+terisi+' karyawan (bruto = gaji pokok + JKK + JKM + Kesehatan perusahaan). Periksa lalu klik <b>💾 Simpan</b>.</div>';
   }
+  function applyTrueUp(byId){
+    let n=0;
+    (State.pphEmps||[]).forEach(e=>{ const x=byId[e.id]; if(x&&x.decBruto>0){ e.gross=x.decBruto; e.rate=(x.pphDesember>0)?x.rateDesember:0; n++; } });
+    renderRows();
+    g('pphMsg').innerHTML='<div class="pesan ok">✓ Kolom Desember diisi hasil true-up ('+n+' karyawan). Baris "lebih bayar" diset potong 0 (selisih dikembalikan ke karyawan). Periksa lalu klik <b>💾 Simpan</b>.</div>';
+  }
   async function salinMasaLalu(){
     const curY=+State.pphYear; let pm=+State.pphMonth-1, py=curY; if(pm<1){ pm=12; py=curY-1; }
     let r;
@@ -2686,6 +2694,45 @@ async function viewPph21(){
     }catch(err){ g('pphMsg').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>'; }
   }
   loadRows();
+}
+
+async function modalTrueUp(clientId,year,onApply){
+  const wrap=document.createElement('div'); wrap.className='modal-bg';
+  wrap.innerHTML='<div class="modal" style="max-width:960px"><div class="hd"><h3>🧮 True-up PPh 21 — Setahun '+esc(year)+'</h3><button class="x">×</button></div><div class="bd"><div id="tuBody" class="muted">Menghitung…</div></div></div>';
+  document.body.appendChild(wrap);
+  const close=()=>wrap.remove();
+  wrap.querySelector('.x').onclick=close; wrap.onclick=e=>{ if(e.target===wrap) close(); };
+  let data;
+  try{ data=await api('GET','/api/pph21/trueup?'+new URLSearchParams({clientId,year})); }
+  catch(err){ wrap.querySelector('#tuBody').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>'; return; }
+  const rows=data.rows||[]; const byId={}; rows.forEach(r=>byId[r.id]=r);
+  const rp=n=>fmtNum(Math.round(Number(n)||0));
+  const adaDes=rows.some(r=>r.decBruto>0);
+  let tSet=0,tJN=0,tDes=0;
+  const trs=rows.map(r=>{
+    const lb=r.pphDesember<0;
+    const desCell = r.decBruto<=0 ? '<span class="muted">Des belum diisi</span>'
+      : (lb ? '<b style="color:#16a34a">Lebih bayar '+rp(-r.pphDesember)+'</b>' : '<b>'+rp(r.pphDesember)+'</b>');
+    tSet+=r.pphSetahun; tJN+=r.pphJanNov; if(r.decBruto>0) tDes+=r.pphDesember;
+    return '<tr><td><b>'+esc(r.nama)+'</b><div class="muted" style="font-size:11px">'+esc(r.ptkp)+' · '+r.bulanKerja+' bln</div></td>'
+      +'<td class="num">'+rp(r.brutoYear)+'</td><td class="num">'+rp(r.biayaJabatan)+'</td><td class="num">'+rp(r.iuran)+'</td>'
+      +'<td class="num">'+rp(r.ptkpAmt)+'</td><td class="num">'+rp(r.pkp)+'</td><td class="num">'+rp(r.pphSetahun)+'</td>'
+      +'<td class="num">'+rp(r.pphJanNov)+'</td><td class="num">'+desCell+'</td></tr>';
+  }).join('')||'<tr><td colspan="9" class="muted" style="text-align:center;padding:14px">Belum ada karyawan aktif.</td></tr>';
+  const warnNoJanNov = (rows.some(r=>r.brutoYear>0) && !rows.some(r=>r.pphJanNov>0))
+    ? '<div class="pesan err" style="margin-bottom:10px">⚠️ PPh terpotong Jan–Nov terbaca <b>0</b>. Kalau klien sudah berjalan sepanjang tahun, pastikan masa Jan–Nov sudah diisi &amp; <b>Simpan</b> dulu — kalau tidak, true-up akan menagih seluruh PPh setahun di Desember.</div>' : '';
+  wrap.querySelector('#tuBody').innerHTML =
+    warnNoJanNov
+    +'<div class="tbl-wrap"><table class="tbl" style="font-size:13px"><thead><tr><th>Karyawan</th><th class="num">Bruto setahun</th><th class="num">B.Jabatan</th><th class="num">Iuran kary</th><th class="num">PTKP</th><th class="num">PKP</th><th class="num">PPh setahun</th><th class="num">Dipotong Jan–Nov</th><th class="num">PPh Desember</th></tr></thead>'
+    +'<tbody>'+trs+'</tbody>'
+    +'<tfoot><tr class="total"><td>TOTAL</td><td colspan="5"></td><td class="num">'+rp(tSet)+'</td><td class="num">'+rp(tJN)+'</td><td class="num">'+(tDes<0?'<span style="color:#16a34a">-'+rp(-tDes)+'</span>':rp(tDes))+'</td></tr></tfoot>'
+    +'</table></div>'
+    +'<p class="muted" style="font-size:12px;margin-top:8px">Neto = Bruto − B.Jabatan − Iuran (JHT 2% + JP 1% karyawan). PKP = Neto − PTKP (bulat ribuan ke bawah). PPh setahun = tarif progresif Pasal 17. <b>PPh Desember = PPh setahun − dipotong Jan–Nov</b>. <b style="color:#16a34a">Lebih bayar</b> = kelebihan potong TER, dikembalikan ke karyawan.</p>'
+    +'<div class="pesan err" style="font-size:12px">Catatan Coretax: pelaporan masa Desember / 1721-A1 punya mekanisme tersendiri. Angka di sini untuk <b>menghitung &amp; verifikasi</b>; cek lagi saat input ke Coretax.</div>'
+    +'<div class="flex" style="margin-top:12px;gap:8px"><button class="btn hijau" id="tuApply" '+(adaDes?'':'disabled')+'>📥 Terapkan ke kolom Desember</button><button class="btn abu" id="tuClose">Tutup</button></div>';
+  wrap.querySelector('#tuClose').onclick=close;
+  const ap=wrap.querySelector('#tuApply');
+  if(ap) ap.onclick=()=>{ onApply&&onApply(byId); close(); };
 }
 
 function modalKaryawan(clientId,onClose,clientName){
