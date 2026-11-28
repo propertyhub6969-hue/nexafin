@@ -2542,7 +2542,7 @@ async function viewPph21(){
       <button class="btn abu" id="pphBpjs">⚙️ Tarif BPJS</button>
     </div>
     <div class="card"><div class="hd"><h3>PPh 21 — <span id="pphCtx">…</span></h3>
-      <div class="flex"><button class="btn abu kecil" id="pphFillBpjs" title="Isi bruto = gaji pokok + premi BPJS perusahaan (JKK+JKM+Kesehatan)">💉 Isi dari gaji+BPJS</button><button class="btn abu kecil" id="pphSalin" title="Isi gaji & TER dari bulan sebelumnya">📋 Salin bulan lalu</button><button class="btn abu kecil" id="pphSimpan">💾 Simpan</button><button class="btn abu kecil" id="pphExcel">⬇️ Excel</button><button class="btn hijau kecil" id="pphExport">⬇️ XML Coretax</button></div></div>
+      <div class="flex"><button class="btn abu kecil" id="pphFillBpjs" title="Isi bruto = gaji pokok + premi BPJS perusahaan (JKK+JKM+Kesehatan)">💉 Isi dari gaji+BPJS</button><button class="btn abu kecil" id="pphRincian" title="Tampilkan rincian penyusun bruto (gaji pokok + premi BPJS)">🔎 Rincian BPJS</button><button class="btn abu kecil" id="pphSalin" title="Isi gaji & TER dari bulan sebelumnya">📋 Salin bulan lalu</button><button class="btn abu kecil" id="pphSimpan">💾 Simpan</button><button class="btn abu kecil" id="pphExcel">⬇️ Excel</button><button class="btn hijau kecil" id="pphExport">⬇️ XML Coretax</button></div></div>
       <div class="bd nopad"><div id="pphMsg" class="mt" style="padding:0 16px"></div>
       <div class="tbl-wrap"><table class="tbl">
         <thead><tr><th>Nama</th><th>NIK/NPWP</th><th>PTKP</th><th>Kode Objek</th><th class="num">Bruto (Rp)</th><th class="num">TER %</th><th class="num">PPh 21 (Rp)</th></tr></thead>
@@ -2557,6 +2557,7 @@ async function viewPph21(){
   g('pphKelola').onclick=()=>modalKaryawan(State.pphClient,loadRows,(clients.find(c=>c.id===State.pphClient)||{}).nama||'');
   g('pphBpjs').onclick=()=>modalBpjsConfig();
   g('pphFillBpjs').onclick=fillFromBpjs;
+  g('pphRincian').onclick=toggleDetail;
   g('pphSalin').onclick=salinMasaLalu;
   g('pphSimpan').onclick=()=>savePph21(true);
   g('pphExport').onclick=exportPph21;
@@ -2565,10 +2566,50 @@ async function viewPph21(){
     const r=await api('GET','/api/pph21/masa?'+new URLSearchParams({clientId:State.pphClient,year:State.pphYear,month:State.pphMonth}));
     const cn=(r.client&&r.client.nama)?r.client.nama:'';
     g('pphCtx').textContent=(cn?cn+' · ':'')+BLN_ID[+State.pphMonth]+' '+State.pphYear;
-    State.pphEmps=r.employees||[]; renderRows();
+    State.pphBpjsCalc=null; State.pphBpjsCalcClient=null;
+    State.pphEmps=r.employees||[];
+    if(State.pphShowDetail){ try{ await ensureCalc(true); }catch(_){ } }
+    renderRows();
+  }
+  // Ambil rincian BPJS (gaji+premi) per karyawan; cache per-klien.
+  async function ensureCalc(force){
+    if(!force && State.pphBpjsCalc && State.pphBpjsCalcClient===State.pphClient) return;
+    const r=await api('GET','/api/payroll/calc?'+new URLSearchParams({clientId:State.pphClient}));
+    const m={}; (r.rows||[]).forEach(x=>m[x.id]=x);
+    State.pphBpjsCalc=m; State.pphBpjsCalcClient=State.pphClient;
+  }
+  async function toggleDetail(){
+    if(!State.pphShowDetail){
+      try{ await ensureCalc(); }
+      catch(err){ g('pphMsg').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>'; return; }
+    }
+    State.pphShowDetail=!State.pphShowDetail; renderRows();
+  }
+  // Sub-baris rincian penyusun bruto (hanya tampilan; tidak masuk export XML).
+  function detailRow(e){
+    if(!State.pphShowDetail) return '';
+    const same=State.pphBpjsCalcClient===State.pphClient;
+    const x=(same&&State.pphBpjsCalc)?State.pphBpjsCalc[e.id]:null;
+    const rp=n=>'Rp'+fmtNum(Math.round(Number(n)||0));
+    let inner;
+    if(!x||!(x.gajiPokok>0)){
+      inner='<span class="muted">Belum ada gaji pokok di data karyawan — isi lewat <b>👥 Kelola Karyawan</b>.</span>';
+    }else{
+      const b=x.bpjs||{};
+      const parts=['<b>Gaji pokok</b> '+rp(x.gajiPokok)];
+      if(b.jkk>0) parts.push('+ JKK (kls '+esc(x.jkkClass)+') '+rp(b.jkk));
+      if(b.jkm>0) parts.push('+ JKM '+rp(b.jkm));
+      if(b.kesPerush>0) parts.push('+ Kes-perush '+rp(b.kesPerush));
+      const cur=Math.round(Number(e.gross)||0);
+      let mism=''; if(cur!==Math.round(x.brutoSaran)) mism=' <span style="color:#b45309">· bruto baris '+rp(cur)+' (manual)</span>';
+      const sec='<div class="muted" style="margin-top:3px;font-size:11px">Tak menambah bruto bulanan → JHT perush '+rp(b.jhtPerush)+', JP perush '+rp(b.jpPerush)+' · Potongan karyawan → JHT '+rp(b.jhtKary)+', JP '+rp(b.jpKary)+', Kes '+rp(b.kesKary)+'</div>';
+      inner=parts.join(' ')+' <b>= Bruto '+rp(x.brutoSaran)+'</b>'+mism+sec;
+    }
+    return '<tr class="bpjs-detail"><td colspan="7" style="padding:5px 16px 11px;font-size:12px;background:rgba(2,132,199,0.06);border-bottom:1px solid var(--garis)">'+inner+'</td></tr>';
   }
   function renderRows(){
     const emps=State.pphEmps||[];
+    const _rb=g('pphRincian'); if(_rb){ _rb.textContent=State.pphShowDetail?'🔎 Rincian: ON':'🔎 Rincian BPJS'; _rb.style.background=State.pphShowDetail?'#e0f2fe':''; _rb.style.borderColor=State.pphShowDetail?'#0284c7':''; }
     if(!emps.length){ g('pphBody').innerHTML='<tr><td colspan="7" class="muted" style="text-align:center;padding:16px">Belum ada karyawan. Klik "👥 Kelola Karyawan" untuk menambah.</td></tr>'; recalc(); return; }
     g('pphBody').innerHTML=emps.map((e,i)=>{
       const auto=terRateFE(e.ptkp,e.gross,meta);
@@ -2578,7 +2619,7 @@ async function viewPph21(){
         <td><b>${esc(e.nama)}</b></td><td class="kode">${esc(e.nik)}</td><td>${esc(e.ptkp)}</td><td class="kode">${esc(e.objectCode)}</td>
         <td class="num"><input type="text" inputmode="numeric" class="pph-bruto" data-i="${i}" value="${fmtTribu(Math.round(e.gross)||0)}" style="width:120px;text-align:right;padding:5px 7px;border:1px solid var(--garis);border-radius:6px"></td>
         <td class="num" style="white-space:nowrap"><input type="number" step="0.01" class="pph-rate" data-i="${i}" data-over="${over?1:''}" value="${rate}" title="Default = TER otomatis (PTKP+bruto). Bisa diubah manual." style="width:60px;text-align:right;padding:5px 6px;border:1px solid ${over?'#d69e2e':'var(--garis)'};border-radius:6px;background:${over?'#fffaf0':'#fff'}"><button type="button" class="pph-auto" data-i="${i}" title="Kembalikan ke TER otomatis" style="border:none;background:none;cursor:pointer;color:var(--teks3);font-size:14px;padding:0 0 0 3px">↺</button></td>
-        <td class="num pph-pph" data-i="${i}">0</td></tr>`;
+        <td class="num pph-pph" data-i="${i}">0</td></tr>`+detailRow(e);
     }).join('');
     content().querySelectorAll('.pph-bruto').forEach(inp=>bindRibu(inp,()=>{ const i=+inp.dataset.i; const rt=content().querySelector('.pph-rate[data-i="'+i+'"]'); if(rt&&!rt.dataset.over){ rt.value=terRateFE(emps[i].ptkp,numVal(inp),meta); } recalc(); }));
     content().querySelectorAll('.pph-rate').forEach(inp=>inp.oninput=()=>{ inp.dataset.over='1'; inp.style.background='#fffaf0'; inp.style.borderColor='#d69e2e'; recalc(); });
@@ -2598,6 +2639,7 @@ async function viewPph21(){
     let r; try{ r=await api('GET','/api/payroll/calc?'+new URLSearchParams({clientId:State.pphClient})); }
     catch(err){ g('pphMsg').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>'; return; }
     const byId={}; (r.rows||[]).forEach(x=>byId[x.id]=x);
+    State.pphBpjsCalc=byId; State.pphBpjsCalcClient=State.pphClient; State.pphShowDetail=true;
     if(!(r.rows||[]).some(x=>x.gajiPokok>0)){ g('pphMsg').innerHTML='<div class="pesan err">Belum ada gaji pokok di data karyawan. Isi lewat <b>👥 Kelola Karyawan</b> dulu.</div>'; return; }
     const adaIsi=(State.pphEmps||[]).some((e,i)=>numVal(content().querySelector('.pph-bruto[data-i="'+i+'"]'))>0);
     if(adaIsi && !confirm('Isian bruto di masa ini akan DITIMPA dengan bruto dari gaji + BPJS. Lanjutkan?')) return;
