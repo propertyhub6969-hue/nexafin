@@ -2230,6 +2230,13 @@ function sisaBadge(dl){
   return `<span class="chip">${dl} hari lagi</span>`;
 }
 function deadlineInfoFE(j){ j=String(j).toLowerCase(); if(j.includes('tahunan')&&j.includes('badan'))return '30 April tahun berikutnya'; if(j.includes('tahunan'))return '31 Maret tahun berikutnya'; if(j.includes('ppn'))return 'Akhir bulan berikutnya'; return 'Tanggal 20 bulan berikutnya'; }
+// Hitung tenggat SPT otomatis (cermin lib/consult.js computeDeadline) — utk pratinjau di form.
+function computeDeadlineFE(jenis,periode){ const j=String(jenis||'').toLowerCase(); const p=n=>String(n).padStart(2,'0');
+  if(j.includes('tahunan')){ const y=parseInt(periode,10)||new Date().getFullYear(); return j.includes('badan')?`${y+1}-04-30`:`${y+1}-03-31`; }
+  if(!/^\d{4}-\d{2}$/.test(String(periode||'').trim())) return '';
+  const [y,m]=periode.split('-').map(Number); const nextY=m===12?y+1:y, nextM=m===12?1:m+1;
+  if(j.includes('ppn')){ const last=new Date(nextY,nextM,0).getDate(); return `${nextY}-${p(nextM)}-${p(last)}`; }
+  return `${nextY}-${p(nextM)}-20`; }
 async function viewPengingat(){
   const meta=await ensureMeta();
   const {clients,staff}=await loadKlienStaff();
@@ -2902,7 +2909,7 @@ function modalTugas(t,clients,staff,meta){
       <div class="field"><label>Klien</label><select id="tKlien"><option value="">— pilih —</option>${klienOpts(clients,t?t.clientId:'')}</select></div>
       <div class="field"><label>Jenis Pekerjaan</label><select id="tJenis">${meta.jenisSPT.map(j=>`<option ${t&&t.jenis===j?'selected':''}>${j}</option>`).join('')}</select></div>
       <div class="flex"><div class="field" style="flex:1"><label>Periode</label><input id="tPeriode" placeholder="mis. 2025 atau 2026-07" value="${t?esc(t.periode||''):''}"></div>
-        <div class="field" style="flex:1"><label>Tenggat</label><input type="date" id="tDeadline" value="${t?esc(t.deadline||''):''}"></div></div>
+        <div class="field" style="flex:1"><label>Tenggat <span class="muted" style="font-weight:400">(otomatis)</span></label><input id="tDeadline" readonly title="Dihitung otomatis oleh sistem dari jenis & periode" style="background:#f1f5f9;color:#475569;cursor:not-allowed" value="${t?esc(t.deadline||''):''}"><div class="muted" id="tDlHint" style="font-size:11px;margin-top:3px"></div></div></div>
       <div class="flex"><div class="field" style="flex:1"><label>Ditugaskan ke</label><select id="tStaff"><option value="">— saya —</option>${staffOpts(staff,t?t.assignedTo:'')}</select></div>
         <div class="field" style="flex:1"><label>Status</label><select id="tStatus">${meta.statusTugas.map(s=>`<option value="${s}" ${t&&t.status===s?'selected':''}>${T_STATUS[s][0]}</option>`).join('')}</select></div></div>
       <div class="field"><label>Catatan</label><input id="tCatatan" value="${t?esc(t.catatan||''):''}"></div>
@@ -2911,9 +2918,14 @@ function modalTugas(t,clients,staff,meta){
   document.body.appendChild(wrap);
   const close=()=>wrap.remove();
   wrap.querySelector('.x').onclick=close; wrap.querySelector('#tBatal').onclick=close; wrap.onclick=(e)=>{if(e.target===wrap)close();};
+  // Pratinjau tenggat otomatis: ikut jenis + periode (sistem yang mengatur, bukan input manual).
+  const dJen=wrap.querySelector('#tJenis'), dPer=wrap.querySelector('#tPeriode'), dDl=wrap.querySelector('#tDeadline'), dHint=wrap.querySelector('#tDlHint');
+  const refreshDl=()=>{ const dl=computeDeadlineFE(dJen.value,dPer.value); dDl.value=dl||''; dDl.placeholder=dl?'':'isi periode dulu';
+    dHint.textContent='Aturan: '+deadlineInfoFE(dJen.value)+(dl?'':' — isi periode (tahun utk Tahunan, YYYY-MM utk Masa)'); };
+  dJen.onchange=refreshDl; dPer.oninput=refreshDl; refreshDl();
   wrap.querySelector('#tSimpan').onclick=async()=>{
     const body={clientId:wrap.querySelector('#tKlien').value,jenis:wrap.querySelector('#tJenis').value,periode:wrap.querySelector('#tPeriode').value,
-      deadline:wrap.querySelector('#tDeadline').value,assignedTo:wrap.querySelector('#tStaff').value||undefined,status:wrap.querySelector('#tStatus').value,catatan:wrap.querySelector('#tCatatan').value};
+      assignedTo:wrap.querySelector('#tStaff').value||undefined,status:wrap.querySelector('#tStatus').value,catatan:wrap.querySelector('#tCatatan').value};
     try{ if(isEdit) await api('PUT','/api/tasks/'+t.id,body); else await api('POST','/api/tasks',body); close(); viewPekerjaan(); }
     catch(e){ wrap.querySelector('#tMsg').innerHTML=`<div class="pesan err">${esc(e.message)}</div>`; }
   };
