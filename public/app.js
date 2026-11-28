@@ -225,7 +225,7 @@ const MENU=[
   {v:'akun',t:'Bagan Akun',e:'🗂️'},
 ];
 // Ikon menu sidebar (Material Symbols) — fallback ke emoji bila belum dipetakan
-const NAV_ICONS={dashboard:'dashboard',transaksi:'swap_horiz',jurnal:'edit_note',bukubesar:'menu_book',neracasaldo:'balance',aset:'inventory_2',labarugi:'trending_up',neraca:'account_balance',ekuitas:'stacked_line_chart',aruskas:'payments',calk:'description',impor:'cloud_upload',insight:'lightbulb',suratdjp:'mail',anggaran:'track_changes',varians:'query_stats',rekonsiliasi:'published_with_changes',akun:'account_tree',konsultan:'space_dashboard',kotakmasuk:'inbox',pengingat:'notifications',klien:'apartment',penugasan:'assignment_ind',pekerjaan:'task_alt',pph21:'calculate',arsip:'folder_open',invoice:'receipt_long',tim:'groups',admin:'manage_accounts',libur:'calendar_month',setelanai:'smart_toy',pengaturan:'settings'};
+const NAV_ICONS={dashboard:'dashboard',transaksi:'swap_horiz',jurnal:'edit_note',bukubesar:'menu_book',neracasaldo:'balance',aset:'inventory_2',labarugi:'trending_up',neraca:'account_balance',ekuitas:'stacked_line_chart',aruskas:'payments',calk:'description',impor:'cloud_upload',insight:'lightbulb',suratdjp:'mail',anggaran:'track_changes',varians:'query_stats',rekonsiliasi:'published_with_changes',akun:'account_tree',konsultan:'space_dashboard',kotakmasuk:'inbox',pengingat:'notifications',klien:'apartment',penugasan:'assignment_ind',pekerjaan:'task_alt',pph21:'calculate',slipgaji:'request_quote',arsip:'folder_open',invoice:'receipt_long',tim:'groups',admin:'manage_accounts',libur:'calendar_month',setelanai:'smart_toy',pengaturan:'settings'};
 function navIcon(v,emoji){ return NAV_ICONS[v]?`<span class="material-symbols-outlined">${NAV_ICONS[v]}</span>`:(emoji||''); }
 // View akuntansi yang terikat pada satu buku (klien/firma)
 const BOOK_VIEWS=new Set(['dashboard','transaksi','jurnal','bukubesar','neracasaldo','labarugi','neraca','ekuitas','aruskas','calk','impor','insight','suratdjp','anggaran','varians','rekonsiliasi','aset','akun']);
@@ -274,6 +274,7 @@ function renderApp(){
     if(u.role==='admin'||u.role==='user'||(State.meta&&State.meta.isPJ)) menu.push({v:'penugasan',t:'Penugasan',e:'🧩'});
     menu.push({v:'pekerjaan',t:'Pekerjaan / SPT',e:'✅'});
     menu.push({v:'pph21',t:'PPh 21 (Coretax)',e:'🧮'});
+    menu.push({v:'slipgaji',t:'Slip Gaji',e:'💵'});
     menu.push({v:'arsip',t:'Arsip Dokumen',e:'🗄️'});
     const isAdminRole=u.role==='admin'||u.role==='user';
     const canInv=isAdminRole||(u.perms&&u.perms.invoice);
@@ -355,7 +356,7 @@ async function routeView(){
       labarugi:viewLabaRugi,neraca:viewNeraca,ekuitas:viewPerubahanEkuitas,aruskas:viewArusKas,calk:viewCALK,anggaran:viewAnggaran,varians:viewVarians,
       rekonsiliasi:viewRekonsiliasi,aset:viewAsetTetap,akun:viewAkun,admin:viewAdmin,pengaturan:viewPengaturan,
       impor:viewImpor,insight:viewInsight,suratdjp:viewSuratDJP,transaksi:viewTransaksi,setelanai:viewSetelanAI,libur:viewLibur,
-      konsultan:viewKonsultan,klien:viewKlien,penugasan:viewPenugasan,pekerjaan:viewPekerjaan,invoice:viewInvoiceKlien,arsip:viewArsip,tim:viewTim,pengingat:viewPengingat,kotakmasuk:viewKotakMasuk,pph21:viewPph21};
+      konsultan:viewKonsultan,klien:viewKlien,penugasan:viewPenugasan,pekerjaan:viewPekerjaan,invoice:viewInvoiceKlien,arsip:viewArsip,tim:viewTim,pengingat:viewPengingat,kotakmasuk:viewKotakMasuk,pph21:viewPph21,slipgaji:viewSlipGaji};
     const fn=map[State.view]||viewDashboard;
     await fn();
   }catch(err){
@@ -3049,6 +3050,101 @@ async function cetakRekapSPT(client){
   </body></html>`);
   w.document.close(); setTimeout(()=>w.print(),300);
 }
+async function viewSlipGaji(){
+  const {clients}=await loadKlienStaff();
+  if(!clients.length){ content().innerHTML='<div class="card"><div class="bd"><p class="muted">Belum ada klien. Tambah klien dulu di menu <b>Klien</b>.</p></div></div>'; return; }
+  if(!State.slipClient||!clients.some(c=>c.id===State.slipClient)) State.slipClient=(State.pphClient&&clients.some(c=>c.id===State.pphClient))?State.pphClient:clients[0].id;
+  const now=new Date();
+  if(!State.slipYear) State.slipYear=State.pphYear||String(now.getFullYear());
+  if(!State.slipMonth) State.slipMonth=State.pphMonth||String(now.getMonth()+1);
+  const clientOpts=clients.map(c=>`<option value="${c.id}" ${c.id===State.slipClient?'selected':''}>${esc(c.nama)}</option>`).join('');
+  let yearOpts=''; for(let y=now.getFullYear()+1;y>=now.getFullYear()-3;y--) yearOpts+=`<option value="${y}" ${String(y)===String(State.slipYear)?'selected':''}>${y}</option>`;
+  const monOpts=[1,2,3,4,5,6,7,8,9,10,11,12].map(m=>`<option value="${m}" ${String(m)===String(State.slipMonth)?'selected':''}>${BLN_ID[m]}</option>`).join('');
+  content().innerHTML=`
+    <div class="toolbar">
+      <div class="field" style="min-width:220px"><label>Klien</label><select id="slKlien">${clientOpts}</select></div>
+      <div class="field"><label>Tahun</label><select id="slYear">${yearOpts}</select></div>
+      <div class="field"><label>Masa (Bulan)</label><select id="slMonth">${monOpts}</select></div>
+      <div class="spacer"></div>
+      <button class="btn abu" id="slCetakAll">🖨️ Cetak semua</button>
+    </div>
+    <div class="card"><div class="hd"><h3>Slip Gaji — <span id="slCtx">…</span></h3></div>
+      <div class="bd nopad"><div id="slMsg" class="mt" style="padding:0 16px"></div>
+      <div class="tbl-wrap"><table class="tbl">
+        <thead><tr><th>Nama</th><th>Jabatan</th><th class="num">Gaji pokok</th><th class="num">Bruto (PPh)</th><th class="num">PPh 21</th><th class="num">Potongan kary.</th><th class="num">THP</th><th></th></tr></thead>
+        <tbody id="slBody"><tr><td colspan="8" class="muted" style="text-align:center;padding:16px">Memuat…</td></tr></tbody>
+        <tfoot><tr class="total"><td colspan="2">TOTAL</td><td class="num" id="slTotGaji">0</td><td class="num" id="slTotBruto">0</td><td class="num" id="slTotPph">0</td><td class="num" id="slTotPot">0</td><td class="num" id="slTotThp">0</td><td></td></tr></tfoot>
+      </table></div></div></div>
+    <p class="muted" style="font-size:12px">THP (gaji dibawa pulang) = Gaji pokok − potongan karyawan (JHT 2% + JP 1% + BPJS Kes 1% + PPh 21). Premi JKK/JKM/Kesehatan yang dibayar perusahaan menambah <b>bruto</b> (dasar PPh), bukan memotong gaji. Klik 🖨️ untuk cetak slip per karyawan.</p>`;
+  const g=id=>document.getElementById(id);
+  let DATA={rows:[],client:{}};
+  g('slKlien').onchange=e=>{State.slipClient=e.target.value;load();};
+  g('slYear').onchange=e=>{State.slipYear=e.target.value;load();};
+  g('slMonth').onchange=e=>{State.slipMonth=e.target.value;load();};
+  g('slCetakAll').onclick=()=>{ const rows=DATA.rows||[]; if(!rows.length){ alert('Belum ada data slip.'); return; } rows.forEach((x,i)=>setTimeout(()=>cetakSlip(x,DATA.client,State.slipYear,State.slipMonth),i*500)); };
+  async function load(){
+    let r; try{ r=await api('GET','/api/payroll/slip?'+new URLSearchParams({clientId:State.slipClient,year:State.slipYear,month:State.slipMonth})); }
+    catch(err){ g('slMsg').innerHTML='<div class="pesan err">'+esc(err.message)+'</div>'; return; }
+    DATA=r; const cn=(r.client&&r.client.nama)||'';
+    g('slCtx').textContent=(cn?cn+' · ':'')+BLN_ID[+State.slipMonth]+' '+State.slipYear;
+    const rows=r.rows||[];
+    if(!rows.length){ g('slBody').innerHTML='<tr><td colspan="8" class="muted" style="text-align:center;padding:16px">Belum ada karyawan aktif di klien ini.</td></tr>'; ['slTotGaji','slTotBruto','slTotPph','slTotPot','slTotThp'].forEach(id=>g(id).textContent='0'); return; }
+    let tg=0,tb=0,tp=0,tpo=0,tt=0;
+    g('slBody').innerHTML=rows.map((x,i)=>{ tg+=x.gajiPokok;tb+=x.bruto;tp+=x.pph21;tpo+=x.totalPotongan;tt+=x.thp;
+      return `<tr><td><b>${esc(x.nama)}</b></td><td>${esc(x.jabatan||'')}</td><td class="num">${fmtNum(x.gajiPokok)}</td><td class="num">${fmtNum(x.bruto)}</td><td class="num">${fmtNum(x.pph21)}</td><td class="num">${fmtNum(x.totalPotongan)}</td><td class="num"><b>${fmtNum(x.thp)}</b></td><td class="right"><button class="btn abu kecil" data-slip="${i}" title="Cetak slip gaji">🖨️</button></td></tr>`;
+    }).join('');
+    g('slTotGaji').textContent=fmtNum(tg); g('slTotBruto').textContent=fmtNum(tb); g('slTotPph').textContent=fmtNum(tp); g('slTotPot').textContent=fmtNum(tpo); g('slTotThp').textContent=fmtNum(tt);
+    content().querySelectorAll('[data-slip]').forEach(b=>b.onclick=()=>cetakSlip(rows[+b.dataset.slip],DATA.client,State.slipYear,State.slipMonth));
+  }
+  load();
+}
+function cetakSlip(x,client,year,month){
+  const firma=(State.company&&State.company.name)||'';
+  const rp=v=>'Rp '+fmtNum(Math.round(Number(v)||0));
+  const bulan=BLN_ID[+month]+' '+year;
+  const rowsHtml=arr=>arr.filter(r=>r[1]>0).map(r=>`<tr><td>${esc(r[0])}</td><td class="num">${rp(r[1])}</td></tr>`).join('');
+  const potongan=rowsHtml([['JHT karyawan (2%)',x.potongan.jht],['JP karyawan (1%)',x.potongan.jp],['BPJS Kesehatan karyawan (1%)',x.potongan.kes],['PPh 21',x.potongan.pph21]])||'<tr><td colspan="2" style="color:#888">Tidak ada potongan</td></tr>';
+  const premi=rowsHtml([['Premi JKK (perusahaan)',x.premi.jkk],['Premi JKM (perusahaan)',x.premi.jkm],['Premi BPJS Kesehatan (perusahaan)',x.premi.kes]]);
+  const beban=rowsHtml([['JKK',x.beban.jkk],['JKM',x.beban.jkm],['JHT (3,7%)',x.beban.jht],['JP (2%)',x.beban.jp],['BPJS Kesehatan (4%)',x.beban.kes]]);
+  const w=window.open('','_blank'); if(!w){alert('Popup diblokir — izinkan popup untuk mencetak.');return;}
+  w.document.write(`<html><head><title>Slip Gaji ${esc(x.nama)} ${esc(bulan)}</title><style>
+    body{font-family:Arial,sans-serif;font-size:13px;color:#1a202c;padding:34px;max-width:620px;margin:auto}
+    .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0f2a47;padding-bottom:10px;margin-bottom:6px}
+    .firma{font-size:17px;font-weight:bold;color:#0f2a47}h1{font-size:20px;letter-spacing:2px;color:#0f2a47;margin:0}
+    .sub{color:#555;margin:2px 0 12px}
+    .row{display:flex;justify-content:space-between;margin:4px 0 14px;gap:16px}
+    table{width:100%;border-collapse:collapse;margin:10px 0}
+    th,td{padding:6px 10px;border-bottom:1px solid #e6eaf0;text-align:left}.num{text-align:right}
+    thead th{background:#eef2f7;font-size:12px}
+    .st td{font-weight:bold;border-top:1.5px solid #cbd5e0}
+    .thp{display:flex;justify-content:space-between;align-items:center;background:#0f2a47;color:#fff;padding:12px 14px;border-radius:7px;margin:14px 0;font-weight:bold;font-size:15px}
+    .terbilang{font-style:italic;color:#444;margin-bottom:12px}
+    .info{margin-top:18px}.info thead th{background:#f4f6f9}
+    .note{font-size:11px;color:#666;background:#f8fafc;border-left:3px solid #94a3b8;padding:8px 10px;margin:10px 0}
+    .ttd{display:flex;justify-content:space-between;margin-top:40px;text-align:center}.ttd div{width:45%}
+  </style></head><body>
+    <div class="hd"><div class="firma">${esc(firma)}</div><h1>SLIP GAJI</h1></div>
+    <div class="sub">Masa: <b>${esc(bulan)}</b></div>
+    <div class="row"><div><b>Nama:</b> ${esc(x.nama)}<br><b>Jabatan:</b> ${esc(x.jabatan||'-')}</div>
+      <div style="text-align:right"><b>NIK/NPWP:</b> ${esc(x.nik||'-')}<br><b>Status PTKP:</b> ${esc(x.ptkp||'-')}</div></div>
+    <table><thead><tr><th>Penghasilan (tunai)</th><th class="num">Jumlah</th></tr></thead>
+      <tbody><tr><td>Gaji pokok</td><td class="num">${rp(x.gajiPokok)}</td></tr></tbody>
+      <tfoot><tr class="st"><td>Penghasilan tunai</td><td class="num">${rp(x.gajiPokok)}</td></tr></tfoot></table>
+    <table><thead><tr><th>Potongan Karyawan</th><th class="num">Jumlah</th></tr></thead>
+      <tbody>${potongan}</tbody>
+      <tfoot><tr class="st"><td>Total Potongan</td><td class="num">${rp(x.totalPotongan)}</td></tr></tfoot></table>
+    <div class="thp"><span>GAJI DIBAWA PULANG (THP)</span><span>${rp(x.thp)}</span></div>
+    <div class="terbilang">Terbilang: ${esc(terbilang(x.thp))} rupiah</div>
+    <div class="note"><b>Dasar PPh (bruto):</b> gaji pokok + premi perusahaan (JKK/JKM/Kesehatan) = <b>${rp(x.bruto)}</b>. PPh 21 = ${esc(P21rateTxt(x.rate))} × bruto = <b>${rp(x.pph21)}</b>. Premi ini dibayar perusahaan (tidak memotong gaji), tapi menambah penghasilan kena pajak.</div>
+    ${premi?`<table class="info"><thead><tr><th>Premi perusahaan yang menambah bruto</th><th class="num">Jumlah</th></tr></thead><tbody>${premi}</tbody></table>`:''}
+    <table class="info"><thead><tr><th>Iuran ditanggung perusahaan (informasi — tidak memotong gaji)</th><th class="num">Jumlah</th></tr></thead>
+      <tbody>${beban||'<tr><td colspan="2" style="color:#888">—</td></tr>'}</tbody>
+      <tfoot><tr class="st"><td>Total beban perusahaan</td><td class="num">${rp(x.beban.total)}</td></tr></tfoot></table>
+    <div class="ttd"><div>Diterima oleh,<br><br><br>( ${esc(x.nama)} )</div><div>Hormat kami,<br><br><br>( ${esc(firma||'...................')} )</div></div>
+  </body></html>`);
+  w.document.close(); setTimeout(()=>w.print(),300);
+}
+function P21rateTxt(r){ const n=Number(r)||0; return (Math.round(n*100)/100)+'%'; }
 async function viewInvoiceKlien(){
   const meta=await ensureMeta();
   const {clients,staff}=await loadKlienStaff();
