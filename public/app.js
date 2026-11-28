@@ -2877,6 +2877,9 @@ async function viewPekerjaan(){
     if(fBulan){ if(per.length<7 || per.slice(5,7)!==fBulan) return false; }
     return true;
   });
+  // Urutkan kronologis: masa paling awal (tenggat efektif terlama) → paling akhir, bukan yang terbaru dulu.
+  list.sort((a,b)=>(a.deadlineEfektif||a.deadline||'9999').localeCompare(b.deadlineEfektif||b.deadline||'9999')
+    || (a.clientName||'').localeCompare(b.clientName||'') || (a.jenis||'').localeCompare(b.jenis||''));
   const rows=list.map(t=>`<tr>
       <td><b>${esc(t.clientName)}</b></td><td>${esc(t.jenis)}</td><td>${esc(t.periode||'-')}</td>
       <td>${esc(t.assigneeName)}</td>
