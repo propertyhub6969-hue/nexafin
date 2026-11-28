@@ -2267,11 +2267,15 @@ async function viewPengingat(){
     ${tabel('⚠️ Jatuh Tempo ≤ 7 Hari',r.soon,'beban')}
     ${tabel('🗓️ Mendatang (≤ 60 hari)',r.upcoming,'')}
     <div class="card"><div class="hd"><h3>➕ Buat Tugas SPT Otomatis</h3></div><div class="bd">
-      <p class="muted">Pilih klien & periode, centang jenis SPT — sistem membuat pekerjaan sekaligus menghitung <b>tenggat resmi</b> otomatis.</p>
+      <p class="muted">Pilih klien & tahun, centang jenis SPT — sistem langsung membuat <b>pekerjaan satu tahun penuh (Jan–Des)</b> sekaligus menghitung <b>tenggat resmi</b> tiap masa otomatis.</p>
       <div id="genMsg"></div>
       <div class="flex">
         <div class="field" style="flex:1"><label>Klien</label><select id="genKlien"><option value="">— pilih —</option>${klienOpts(clients,'')}</select></div>
-        <div class="field" style="flex:1"><label>Periode (bulan pajak)</label><input type="month" id="genPeriode" value="${ymNow()}"></div>
+        <div class="field" style="flex:1"><label>Cakupan</label><select id="genMode"><option value="tahun">Setahun penuh (Jan–Des)</option><option value="bulan">Satu masa saja</option></select></div>
+        <div class="field" style="flex:1"><label>Periode</label>
+          <input type="number" id="genTahun" min="2015" max="2099" step="1" value="${new Date().getFullYear()}">
+          <input type="month" id="genPeriode" value="${ymNow()}" style="display:none">
+          <div class="muted" id="genCakupHint" style="font-size:11px;margin-top:3px"></div></div>
         <div class="field" style="flex:1"><label>Ditugaskan ke</label><select id="genStaff"><option value="">— saya —</option>${staffOpts(staff,'')}</select></div>
       </div>
       <label style="font-size:12.5px;font-weight:600;color:var(--teks2)">Jenis SPT</label>
@@ -2287,13 +2291,25 @@ async function viewPengingat(){
   content().querySelectorAll('[data-done]').forEach(b=>b.onclick=()=>modalSelesai(b.dataset.done,viewPengingat));
   const notifOn=document.getElementById('notifOn');
   if(notifOn) notifOn.onclick=async()=>{ try{ const p=await Notification.requestPermission(); if(p==='granted'){ new Notification('Notifikasi Nexafin aktif',{body:'Anda akan diingatkan tenggat SPT saat aplikasi dibuka.'}); } viewPengingat(); }catch(e){} };
+  // toggle cakupan setahun / satu masa
+  const gMode=document.getElementById('genMode'), gTahun=document.getElementById('genTahun'), gPer=document.getElementById('genPeriode'), gHint=document.getElementById('genCakupHint');
+  const jmlMasa=()=>[...content().querySelectorAll('.genJ:checked')].filter(c=>!/tahunan/i.test(c.value)).length;
+  const jmlTahunan=()=>[...content().querySelectorAll('.genJ:checked')].filter(c=>/tahunan/i.test(c.value)).length;
+  const refreshCakup=()=>{ const tahun=gMode.value==='tahun';
+    gTahun.style.display=tahun?'':'none'; gPer.style.display=tahun?'none':'';
+    if(tahun){ const n=jmlMasa()*12+jmlTahunan(); gHint.textContent=`Akan dibuat ± ${n} pekerjaan: ${jmlMasa()}×12 masa + ${jmlTahunan()} tahunan (yang sudah ada dilewati).`; }
+    else gHint.textContent='Hanya masa yang dipilih.'; };
+  gMode.onchange=refreshCakup; content().querySelectorAll('.genJ').forEach(c=>c.addEventListener('change',refreshCakup)); refreshCakup();
   document.getElementById('genBuat').onclick=async()=>{
     const clientId=document.getElementById('genKlien').value; if(!clientId){alert('Pilih klien.');return;}
     const jenisList=[...content().querySelectorAll('.genJ:checked')].map(c=>c.value);
     if(!jenisList.length){alert('Centang minimal satu jenis SPT.');return;}
-    const body={clientId,periode:document.getElementById('genPeriode').value,jenisList,assignedTo:document.getElementById('genStaff').value||undefined};
+    const body={clientId,jenisList,assignedTo:document.getElementById('genStaff').value||undefined};
+    if(gMode.value==='tahun'){ body.setahun=true; body.tahun=gTahun.value; }
+    else body.periode=gPer.value;
+    const btn=document.getElementById('genBuat'); btn.disabled=true; const lbl=btn.textContent; btn.textContent='Membuat…';
     try{ const res=await api('POST','/api/consult/generate-spt',body); document.getElementById('genMsg').innerHTML=`<div class="pesan ok">${res.dibuat} tugas dibuat${res.dilewati?`, ${res.dilewati} dilewati (sudah ada)`:''}.</div>`; setTimeout(viewPengingat,900); }
-    catch(e){ document.getElementById('genMsg').innerHTML=`<div class="pesan err">${esc(e.message)}</div>`; }
+    catch(e){ document.getElementById('genMsg').innerHTML=`<div class="pesan err">${esc(e.message)}</div>`; btn.disabled=false; btn.textContent=lbl; }
   };
 }
 
